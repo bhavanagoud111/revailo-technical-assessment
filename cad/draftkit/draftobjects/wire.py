@@ -19,6 +19,10 @@ class Wire(DraftObject):
         self.set_properties(obj)
 
     def attach(self, obj):
+        # `attach` is how a copied object gets its proxy (copyObject makes a
+        # SHALLOW copy of the original's). Start the copy with its own, empty
+        # change list instead of sharing the original's.
+        self.props_changed_clear()
         self.set_properties(obj)
 
     def set_properties(self, obj):

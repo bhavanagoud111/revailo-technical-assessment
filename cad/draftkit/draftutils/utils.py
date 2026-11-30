@@ -48,7 +48,7 @@ def is_closed_edge(edge_index, obj):
     back to point 0. An open wire of N points has only N-1 edges, so this is
     never true for one.
     """
-    return edge_index + 1 >= len(obj.Points)
+    return bool(getattr(obj, "Closed", False)) and edge_index + 1 >= len(obj.Points)
 
 
 def get_group_contents(objects):

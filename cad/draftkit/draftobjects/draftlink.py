@@ -42,19 +42,23 @@ class DraftLink(DraftObject):
         the derived ones.
         """
         base = getattr(obj, "Base", None)
+        placements = list(placements or [])
 
-        if placements:
-            obj.Count = len(placements)
-            obj.PlacementList = placements
+        # Publish the derived properties on EVERY build, zero elements
+        # included. An array that derives no elements has derived an answer;
+        # guarding this with `if placements:` left Count, PlacementList and the
+        # shape describing whatever the array showed before.
+        obj.Count = len(placements)
+        obj.PlacementList = placements
 
-            shapes = []
-            if base is not None and base.Shape is not None:
-                for pla in placements:
-                    copy = base.Shape.copy()
-                    copy.Placement = pla
-                    shapes.append(copy)
-            shape = Part.makeCompound(shapes)
-            shape.Placement = placement
-            obj.Shape = shape
+        shapes = []
+        if base is not None and base.Shape is not None:
+            for pla in placements:
+                copy = base.Shape.copy()
+                copy.Placement = pla
+                shapes.append(copy)
+        shape = Part.makeCompound(shapes)
+        shape.Placement = placement
+        obj.Shape = shape
 
         return not self.use_link

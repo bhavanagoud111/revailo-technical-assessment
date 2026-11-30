@@ -44,8 +44,16 @@ class Array(DraftLink):
         """Bring a file written by an older build up to date.
 
         `Count` arrived in v0.21 and `PlacementList` (for a non-link array) in
-        v1.1. A file that already carries both needs nothing.
+        v1.1. A file that already carries both needs nothing more.
+
+        Chains up FIRST, on every path: the base class drops the change list
+        recorded by the session that saved the file. Returning early without
+        it left that list in place for the first recompute after a reopen to
+        misread (and, for a proxy shared by `copyObject`, shared it with the
+        copy).
         """
+        super().onDocumentRestored(obj)
+
         if hasattr(obj, "Count") and hasattr(obj, "PlacementList"):
             return
 
@@ -201,10 +209,23 @@ class Array(DraftLink):
 
     # -- recompute ---------------------------------------------------------
     def execute(self, obj):
-        """Derive the placements and publish the shape."""
-        if self.props_changed_placement_only() or not obj.Base:
-            self.props_changed_clear()
-            return
+        """Derive the placements and publish the shape.
+
+        An Array ALWAYS re-derives. The base class's "only Placement changed,
+        skip the rebuild" shortcut is sound for an object whose shape depends
+        on nothing but its own properties (a Wire), but an array's placements
+        are derived from its BASE's placement, and a change to the base never
+        reaches this proxy's change list. With the shortcut, moving the base
+        and the array in one recompute (exactly what a preview or a move of a
+        selection does) left every element where the old base had been.
+        Deriving placements is cheap; a stale answer is not.
+        """
+        self.props_changed_clear()
+
+        if not obj.Base:
+            # nothing to stamp: the array shows nothing, and says so
+            self.buildShape(obj, obj.Placement, [])
+            return not self.use_link
 
         pl = obj.Placement
         axis = obj.Axis
@@ -235,6 +256,8 @@ class Array(DraftLink):
                                   axis, center, obj.NumberCircles, obj.Symmetry)
 
         self.buildShape(obj, pl, pls)
+        # building writes Count / PlacementList / Shape, which land in the
+        # change list; they are this execute's OUTPUT, not pending input
         self.props_changed_clear()
         return not self.use_link
 
@@ -271,11 +294,16 @@ def polar_placements(base_placement, center, angle, number, axis, axisvector):
     """The placements of a polar array.
 
     The elements cover `angle` degrees about `axis` through `center`, starting
-    at the base object.
+    at the base object. `number` is the element count, base included: 0 (or
+    less) derives no elements, and 1 is the base alone -- whatever the angle,
+    since one element has no interval to divide it by.
     """
-    placements = [base_placement.copy()]
+    number = int(number)
+    if number <= 0:
+        return []
 
-    if number == 0:
+    placements = [base_placement.copy()]
+    if number == 1:
         return placements
 
     if angle == 360:
@@ -307,8 +335,20 @@ def circ_placements(base_placement, r_distance, tan_distance, axis, center,
 
     Ring `n` sits `n * r_distance` from the centre and carries as many copies
     as fit at `tan_distance` apart, rounded down to a whole multiple of
-    `symmetry`.
+    `symmetry`. The base counts as the first circle, so `circle_number` of 0
+    (or less) derives no elements. A non-positive `tan_distance` fits no
+    copies on any ring.
+
+    `center` is read RELATIVE TO THE BASE POSITION (the rings turn about
+    `base.Base + center`), and `axis` is GLOBAL. That is what this function
+    has always done for an unrotated base; the rotation used to be composed
+    on the right, which reads `axis` in the base's OWN frame, so a base that
+    was itself rotated (about anything but `axis`) threw its rings out of
+    plane. Composing on the left with an explicit global pivot gives the
+    same answer on an identity base and the right one on every other.
     """
+    if int(circle_number) <= 0:
+        return []
     symmetry = max(1, symmetry)
     lead = (0, 1, 0)
 
@@ -318,7 +358,10 @@ def circ_placements(base_placement, r_distance, tan_distance, axis, center,
     direction = axis.cross(App.Vector(lead)).normalize()
     placements = [base_placement.copy()]
 
-    for xcount in range(1, circle_number):
+    pivot = base_placement.Base.add(App.Vector(center))
+    for xcount in range(1, int(circle_number)):
+        if tan_distance <= 0:
+            break
         rc = xcount * r_distance
         trans = App.Vector(direction).multiply(rc)
         circumference = 2 * rc * math.pi
@@ -331,9 +374,7 @@ def circ_placements(base_placement, r_distance, tan_distance, axis, center,
         for ycount in range(0, n):
             npl = base_placement.copy()
             npl.translate(trans)
-            npl.rotate(npl.Rotation.inverted().multVec(center - trans),
-                       axis,
-                       ycount * angle)
+            npl.rotate(pivot, axis, ycount * angle, comp=True)
             placements.append(npl)
 
     return placements

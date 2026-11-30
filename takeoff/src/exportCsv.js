@@ -5,6 +5,7 @@
 // system; the engine's internals stay in feet.
 
 import { round2 } from "./num.js";
+import { resolveWallHeight } from "./pricing.js";
 import { areaVal, areaUnit, lenVal, lenUnit, heightVal, heightUnit } from "./units.js";
 
 /** RFC-4180 field escaping. */
@@ -44,25 +45,31 @@ export function conditionRowsToCsv(rows, { projectName = "", units = "imperial" 
 /**
  * The wall schedule: every surface_area measurement with the numbers behind
  * it, so a reviewer can see WHY a wall total is what it is without opening
- * the drawing.
+ * the drawing. `Height` is the height the wall was priced at -- its own when
+ * it states one, else its condition's -- and the appended `Height Source`
+ * column says which ("wall" or "condition").
  */
 export function wallScheduleToCsv(shapes, conditions, { units = "imperial" } = {}) {
   const condById = new Map((conditions || []).map((c) => [c.id, c]));
   const A = areaUnit(units);
   const L = lenUnit(units);
   const H = heightUnit(units);
-  const out = [row(["Sheet", "Finish", "Label", `Length ${L}`, `Height ${H}`, `Wall ${A}`])];
+  const out = [row([
+    "Sheet", "Finish", "Label", `Length ${L}`, `Height ${H}`, `Wall ${A}`, "Height Source",
+  ])];
   for (const s of shapes || []) {
     if (s.measure_role !== "surface_area") continue;
     const cond = condById.get(s.condition_id);
     const c = s.computed || {};
+    const { height_ft, height_source } = resolveWallHeight(s, cond);
     out.push(row([
       s.sheet_id,
       cond?.finish_tag || "",
       s.label || "",
       round2(lenVal(Number(c.perimeter_lf) || 0, units)),
-      round2(heightVal(Number(cond?.height_ft) || 0, units)),
+      round2(heightVal(height_ft, units)),
       round2(areaVal(Number(c.area_sf) || 0, units)),
+      height_source === "override" ? "wall" : "condition",
     ]));
   }
   return out.join("\n");

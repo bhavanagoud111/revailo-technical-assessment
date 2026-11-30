@@ -19,6 +19,7 @@
 // export keys must remain stable.
 
 import { round2 } from "./num.js";
+import { resolveWallHeight } from "./pricing.js";
 
 /** Add one shape's contribution into an accumulator, by role. */
 export function accumulateRole(acc, shape) {
@@ -168,11 +169,13 @@ export function measurementBreakdown(shapes, conditionId, cond) {
         ...(vert > 0 ? { plan: Number(c.plan_lf) || 0, vert } : {}),
       });
     } else if (s.measure_role === "surface_area") {
+      // the height this wall was priced at -- its own (a stated 0 included)
+      // or its condition's -- and which one it was
       const lf = c.perimeter_lf || 0;
-      const h = Number(s.height_ft) || Number(cond?.height_ft) || 0;
+      const { height_ft: h, height_source } = resolveWallHeight(s, cond);
       rows.push({
         n: rows.length + 1, id: s.id, role: "wall",
-        lf, h, sf: c.area_sf ?? lf * h,
+        lf, h, height_source, sf: c.area_sf ?? round2(lf * h),
       });
     }
   }

@@ -10,13 +10,38 @@ called. The interactive tools want to SHOW a transformation first and only
 write it into the document when the user accepts it, and they want to do that
 for a whole selection at once rather than one object at a time.
 
-A `PreviewSession` holds a transformation over a set of objects. While the
+A `PreviewSession` holds ONE transformation over a set of objects. While the
 session is open the document shows the transformed state; `commit` makes it
 permanent as a single undoable step and `cancel` puts everything back.
 
-STATUS: partially implemented. The session shows and commits a single
-transformation over a plain list of objects. See TASK_SPECIFICATION.md for
-the behaviour that is still owed.
+How it is built
+---------------
+The session remembers, when it opens, every target's placement and every
+proxy's pending change list (downstream objects included). It does NOT hold a
+document transaction open for its whole life, so two sessions -- or a session
+and any other command -- can coexist on one document.
+
+* `set_transform` writes `transform * original` for every target, always from
+  the placement it had when the session opened, and remembers exactly what it
+  wrote. Setting a new transformation REPLACES the last one; dragging a handle
+  back and forth cannot accumulate. The document is recomputed so downstream
+  objects (an array whose base moved) show it too.
+* `commit` puts the originals back and recomputes -- the document is now in
+  its pre-session state -- then opens ONE transaction, writes the very
+  placements that were shown (the same values, not recomputed ones), and
+  recomputes. So what is committed is exactly what was shown, it is one undo
+  step, and undoing it returns the pre-session placements and derived state.
+* `cancel` writes the originals back, recomputes so every downstream object's
+  derived state describes them again, and restores the proxies' pending change
+  lists, so nothing recorded during the preview is left for a later recompute
+  to misread. Nothing reaches the undo stack.
+
+The selection is resolved exactly the way Move and Rotate resolve theirs: one
+object is a set of one, groups are expanded into their contents, duplicates
+are dropped, and a group's own placement is not transformed (its contents
+are). The transformation is applied in GLOBAL coordinates, composed on the
+left, which is what `move` and `rotate(..., comp=True)` do -- so a committed
+preview is the same placement the immediate command would have produced.
 """
 
 import FreeCAD as App
@@ -25,22 +50,33 @@ from draftutils import gui_utils
 from draftutils import utils
 
 
+def _is_group(obj):
+    return obj.isDerivedFrom("App::DocumentObjectGroup")
+
+
 class PreviewSession:
     """A transformation shown over a set of objects before it is committed."""
 
     def __init__(self, objects, label="Preview"):
-        if isinstance(objects, list):
-            self.objects = utils.filter_objects(utils.get_group_contents(objects))
-        else:
-            self.objects = [objects]
+        # one object behaves exactly like a set of one -- groups included
+        selection = objects if isinstance(objects, list) else [objects]
+        selection = [o for o in selection if o is not None]
+        self.objects = utils.filter_objects(utils.get_group_contents(selection)) if selection else []
 
         if not self.objects:
             raise ValueError("A preview needs at least one object.")
 
         self.label = label
         self.document = self.objects[0].Document
+
+        # what the transformation is applied to: everything that carries a
+        # placement of its own, which a group's contents do and a group does not
+        self._targets = [o for o in self.objects if not _is_group(o) and hasattr(o, "Placement")]
+
         self.transform = App.Placement()
         self._originals = {obj.Name: App.Placement(obj.Placement) for obj in self.objects}
+        self._shown = {}  # name -> the exact placement on screen, when not the original
+        self._tracking = self._record_change_tracking()
         self._active = True
 
     # -- state -------------------------------------------------------------
@@ -58,51 +94,98 @@ class PreviewSession:
 
     # -- driving the preview ----------------------------------------------
     def set_transform(self, placement):
-        """Show `placement`, applied in global coordinates, over the set."""
+        """Show `placement`, applied in global coordinates, over the set.
+
+        Replaces whatever the session was showing: the result is always
+        `placement * original`, never a composition with an earlier preview.
+        """
         self._check_active()
         self.transform = App.Placement(placement)
-        for obj in self.objects:
-            obj.Placement = self.transform * obj.Placement
+        for obj in self._targets:
+            shown = self.transform * self._originals[obj.Name]
+            self._shown[obj.Name] = App.Placement(shown)
+            obj.Placement = shown
         self.document.recompute()
         return self
 
     def move(self, vector):
-        """Show a translation by `vector`."""
+        """Show a translation by `vector`. A zero vector is a translation too."""
         return self.set_transform(App.Placement(App.Vector(vector), App.Rotation()))
 
     def rotate(self, angle, center=App.Vector(0, 0, 0), axis=App.Vector(0, 0, 1)):
-        """Show a rotation of `angle` degrees about `axis` through `center`."""
+        """Show a rotation of `angle` degrees about `axis` through `center`.
+
+        `center` and `axis` are global, as in `draftfunctions.rotate.rotate`.
+        """
         return self.set_transform(
-            App.Placement(App.Vector(0, 0, 0), App.Rotation(axis, angle), App.Vector(center))
+            App.Placement(App.Vector(0, 0, 0), App.Rotation(App.Vector(axis), angle),
+                          App.Vector(center))
         )
+
+    def reset(self):
+        """Show the identity again (the session stays open)."""
+        return self.set_transform(App.Placement())
 
     # -- ending the session ------------------------------------------------
     def commit(self):
-        """Write the previewed transformation into the document."""
+        """Make what is being shown permanent, as one undoable step."""
         self._check_active()
-        self.document.openTransaction(self.label)
-        for obj in self.objects:
-            # the preview is already showing the transformation; writing it
-            # through the same composition makes it permanent
-            obj.Placement = self.transform * obj.Placement
-        self.document.recompute()
-        self.document.commitTransaction()
+        doc = self.document
+        # back to the pre-session state, so the transaction's snapshot -- the
+        # state `undo` returns to -- is the document before the session
+        self._write_originals()
+        doc.recompute()
+        doc.openTransaction(self.label)
+        for obj in self._targets:
+            # the exact placement that was shown (identity if nothing was set)
+            obj.Placement = App.Placement(self._shown.get(obj.Name, self._originals[obj.Name]))
+        doc.recompute()
+        doc.commitTransaction()
         self._active = False
         gui_utils.select(self.objects)
         return self.objects
 
     def cancel(self):
-        """Put every object back the way it was when the session opened."""
+        """Put the document back the way it was when the session opened."""
         if not self._active:
             return self.objects
-        for obj in self.objects:
-            obj.Placement = self.original_placement(obj)
+        self._write_originals()
+        # derived state (an array's elements, downstream of a moved base) is
+        # only as good as the last recompute: re-derive it from the originals
+        self.document.recompute()
+        self._restore_change_tracking()
         self._active = False
         return self.objects
+
+    def _write_originals(self):
+        for obj in self._targets:
+            if obj.Name in self._shown:
+                obj.Placement = App.Placement(self._originals[obj.Name])
 
     def _check_active(self):
         if not self._active:
             raise RuntimeError("This preview session has already ended.")
+
+    # -- change tracking ---------------------------------------------------
+    def _record_change_tracking(self):
+        """Each proxy's pending change list, for every object in the document
+        (downstream objects included)."""
+        out = []
+        for obj in self.document.Objects:
+            proxy = getattr(obj, "Proxy", None)
+            if proxy is None:
+                continue
+            pending = getattr(proxy, "props_changed", None)
+            out.append((proxy, None if pending is None else list(pending)))
+        return out
+
+    def _restore_change_tracking(self):
+        for proxy, pending in self._tracking:
+            if pending is None:
+                if hasattr(proxy, "props_changed"):
+                    delattr(proxy, "props_changed")
+            else:
+                proxy.props_changed = list(pending)
 
 
 def begin_preview(objects, label="Preview"):

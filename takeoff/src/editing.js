@@ -23,6 +23,20 @@ function wallHeightFields(shape) {
 }
 
 /**
+ * A height typed or passed in, as feet: a finite number >= 0 (0 included),
+ * or a numeric string. Anything else -- missing, empty, a boolean, an array
+ * -- is NOT a height, and must not slip through `Number()` as 0 or 1.
+ */
+function heightInput(v, what) {
+  const ok = (typeof v === "number") || (typeof v === "string" && v.trim() !== "");
+  const h = ok ? Number(v) : NaN;
+  if (!Number.isFinite(h) || h < 0) {
+    throw new Error(`${what} must be a finite, non-negative number of feet.`);
+  }
+  return h;
+}
+
+/**
  * Lift a shape onto the clipboard. The clipboard entry is deliberately not a
  * whole shape: ids, provenance and cut-out links do not travel with a copy.
  * A wall's own height DOES travel: it is a stated value, not something
@@ -112,10 +126,7 @@ export function setWallHeight(shape, heightFt, sheet, cond) {
   if (shape.measure_role !== "surface_area") {
     throw new Error("Only a wall measurement carries a height.");
   }
-  const h = Number(heightFt);
-  if (!Number.isFinite(h) || h < 0) {
-    throw new Error("A wall height must be a finite, non-negative number of feet.");
-  }
+  const h = heightInput(heightFt, "A wall height");
   const next = { ...shape, height_ft: h, height_source: "override" };
   return { ...next, computed: priceShape(next, sheet.dims, sheet.feet_per_px, cond) };
 }
@@ -139,10 +150,7 @@ export function clearWallHeight(shape, sheet, cond) {
  * re-priced, so not one of its numbers can move.
  */
 export function changeConditionHeight(conditions, shapes, conditionId, heightFt, sheets) {
-  const h = Number(heightFt);
-  if (!Number.isFinite(h) || h < 0) {
-    throw new Error("A condition height must be a finite, non-negative number of feet.");
-  }
+  const h = heightInput(heightFt, "A condition height");
   const nextConditions = conditions.map((c) =>
     c.id === conditionId ? { ...c, height_ft: h } : c,
   );

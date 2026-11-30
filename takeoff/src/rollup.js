@@ -52,7 +52,11 @@ export function accumulateRole(acc, shape) {
 /** One roll-up row per condition. */
 export function rollUpConditions(conditions, shapes) {
   return (conditions || []).map((c) => {
-    const mult = c.multiplier || 1;
+    // the multiplier rule (multiplier.js): absent means x1, and only a finite
+    // number > 0 is a multiplier. A record that skipped the load repair must
+    // not bill a negative quantity; it bills at the readers' own fallback, x1.
+    const m = Number(c.multiplier);
+    const mult = c.multiplier != null && Number.isFinite(m) && m > 0 ? m : 1;
     const waste = Math.max(0, Number(c.waste_pct) || 0);
     const w = 1 + waste / 100;
     const cs = (shapes || []).filter((s) => s.condition_id === c.id);

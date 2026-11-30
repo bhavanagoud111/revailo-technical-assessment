@@ -48,12 +48,19 @@ function normalizeWallHeight(shape) {
   if (own != null) {
     return { shape: { ...rest, height_source: "override", height_ft: own }, note: null };
   }
-  const note =
-    shape.height_source === "override"
-      ? `Wall ${shape.id} stated an unreadable height (${JSON.stringify(shape.height_ft)}) - ` +
-        "it now follows its condition. Check its quantity."
-      : null;
-  return { shape: { ...rest, height_source: "condition" }, note };
+  if (shape.height_source === "override") {
+    // A stated height we cannot read. The cached area was priced at SOME
+    // height we can no longer name, so keeping it would report the
+    // condition's height beside an area priced at another. Drop the cache:
+    // the load heal re-prices it at the condition's height, and the note says so.
+    const { computed: _stale, ...unpriced } = rest;
+    return {
+      shape: { ...unpriced, height_source: "condition" },
+      note: `Wall ${shape.id} stated an unreadable height (${JSON.stringify(shape.height_ft)}) - ` +
+        "it now follows its condition and was re-priced. Check its quantity.",
+    };
+  }
+  return { shape: { ...rest, height_source: "condition" }, note: null };
 }
 
 const pick = (obj, keys) => {

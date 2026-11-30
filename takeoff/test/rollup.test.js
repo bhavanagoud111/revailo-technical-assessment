@@ -118,3 +118,13 @@ test("measurementBreakdown lists walls and runs in draw order", () => {
   assert.equal(rows[0].h, 9);
   assert.equal(rows[1].role, "linear");
 });
+
+test("a multiplier that is not a positive number never bills negative or zero", () => {
+  for (const m of [-2, 0, NaN, "abc"]) {
+    const [r] = rollUpConditions([cond({ multiplier: m })], [shp()]);
+    assert.equal(r.floor_sf, 100, String(m));
+    assert.equal(r.multiplier, 1);
+  }
+  const [r] = rollUpConditions([cond({ multiplier: "3" })], [shp()]);
+  assert.equal(r.floor_sf, 300, "a numeric string bills at its value, as the load repair keeps it");
+});

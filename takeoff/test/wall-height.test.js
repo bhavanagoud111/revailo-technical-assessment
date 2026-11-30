@@ -437,3 +437,24 @@ test("api: recalibrating keeps the stated heights", () => {
   assert.deepEqual(s.shape(zero).computed, { area_sf: 0, perimeter_lf: 60 });
   assert.deepEqual(s.shape(own).computed, { area_sf: 720, perimeter_lf: 60 });
 });
+
+// -- found in review: inputs that are not heights, and a corrupt record ------
+
+test("setWallHeight and changeConditionHeight refuse what is not a height", () => {
+  for (const bad of [undefined, null, "", "  ", true, false, [], {}, "abc", -1, NaN, Infinity]) {
+    assert.throws(() => setWallHeight(wall(), bad, sheetA, conditions[0]), /height/, JSON.stringify(bad));
+    assert.throws(() => changeConditionHeight(conditions, [wall()], "c-wall", bad, [sheetA]), /height/,
+      JSON.stringify(bad));
+  }
+  assert.equal(setWallHeight(wall(), "4", sheetA, conditions[0]).computed.area_sf, 120);
+});
+
+test("an unreadable 'override' is re-priced at the condition, so height and area agree", () => {
+  const bad = { ...wall(), height_source: "override", height_ft: null,
+    computed: { area_sf: 0, perimeter_lf: 30 } };
+  const { session, notes } = Session.load({ sheets: [sheetA], conditions, shapes: [bad] });
+  assert.ok(notes.some((n) => /re-priced/.test(n)));
+  const [row] = session.list_measurements();
+  assert.equal(row.height_source, "condition");
+  assert.equal(row.computed.area_sf, row.computed.perimeter_lf * row.height_ft);
+});

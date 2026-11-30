@@ -51,6 +51,10 @@ def scale(objects, scale_factor=App.Vector(1, 1, 1), center=App.Vector(0, 0, 0),
                 for p in newobj.Points
             ]
             newobj.Points = points
+        elif newobj.isDerivedFrom("App::DocumentObjectGroup"):
+            # like Move and Rotate: a group's contents are transformed, the
+            # group's own placement is not
+            pass
         elif hasattr(newobj, "Placement"):
             pla = newobj.Placement
             pla.Base = scale_vector_from_center(pla.Base, scale_factor, center)

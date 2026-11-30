@@ -32,9 +32,12 @@ and any other command -- can coexist on one document.
   recomputes. So what is committed is exactly what was shown, it is one undo
   step, and undoing it returns the pre-session placements and derived state.
 * `cancel` writes the originals back, recomputes so every downstream object's
-  derived state describes them again, and restores the proxies' pending change
-  lists, so nothing recorded during the preview is left for a later recompute
-  to misread. Nothing reaches the undo stack.
+  derived state describes them again, and takes back out of the targets'
+  pending change lists what the preview put there, so nothing recorded during
+  the preview is left for a later recompute to misread (edits made to other
+  objects meanwhile are kept). Nothing reaches the undo stack.
+* If the caller already has a transaction open when the session commits, the
+  commit joins it rather than replacing it.
 
 The selection is resolved exactly the way Move and Rotate resolve theirs: one
 object is a set of one, groups are expanded into their contents, duplicates
@@ -135,12 +138,18 @@ class PreviewSession:
         # state `undo` returns to -- is the document before the session
         self._write_originals()
         doc.recompute()
-        doc.openTransaction(self.label)
+        # A transaction the caller already has open is theirs: it is not ours
+        # to replace or to close. The commit joins it (its snapshot already
+        # predates the session) instead of silently discarding it.
+        own_transaction = getattr(doc, "_open", None) is None
+        if own_transaction:
+            doc.openTransaction(self.label)
         for obj in self._targets:
             # the exact placement that was shown (identity if nothing was set)
             obj.Placement = App.Placement(self._shown.get(obj.Name, self._originals[obj.Name]))
         doc.recompute()
-        doc.commitTransaction()
+        if own_transaction:
+            doc.commitTransaction()
         self._active = False
         gui_utils.select(self.objects)
         return self.objects
@@ -168,24 +177,39 @@ class PreviewSession:
 
     # -- change tracking ---------------------------------------------------
     def _record_change_tracking(self):
-        """Each proxy's pending change list, for every object in the document
-        (downstream objects included)."""
-        out = []
-        for obj in self.document.Objects:
+        """Each TARGET's pending change list when the session opened.
+
+        Only targets: the preview writes nothing but their placements. Other
+        objects' lists belong to whatever else is happening in the document
+        and are left alone (restoring them wholesale erased edits made to
+        unrelated objects during the session).
+        """
+        out = {}
+        for obj in self._targets:
             proxy = getattr(obj, "Proxy", None)
             if proxy is None:
                 continue
             pending = getattr(proxy, "props_changed", None)
-            out.append((proxy, None if pending is None else list(pending)))
+            out[obj.Name] = (obj, proxy, None if pending is None else list(pending))
         return out
 
     def _restore_change_tracking(self):
-        for proxy, pending in self._tracking:
-            if pending is None:
-                if hasattr(proxy, "props_changed"):
-                    delattr(proxy, "props_changed")
-            else:
-                proxy.props_changed = list(pending)
+        """Remove what the preview added to a target's change list, keep the
+        rest. What the preview adds is "Placement" -- and cancel has just put
+        the original placement back, so for this session it is no change at
+        all. Anything else recorded since (a real edit made while the session
+        was open) is kept, so a later recompute still rebuilds for it."""
+        for obj, proxy, before in self._tracking.values():
+            now = list(getattr(proxy, "props_changed", None) or [])
+            base = list(before or [])
+            since = now[len(base):] if now[:len(base)] == base else now
+            # an object the cancel's recompute already settled has nothing
+            # pending at all
+            kept = (base + [p for p in since if p != "Placement"]) if obj.isTouched else []
+            if kept:
+                proxy.props_changed = kept
+            elif hasattr(proxy, "props_changed"):
+                delattr(proxy, "props_changed")
 
 
 def begin_preview(objects, label="Preview"):

@@ -310,3 +310,35 @@ class TestPolarArrayDownstream(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFoundInReview(unittest.TestCase):
+    def test_cancel_keeps_an_unrelated_edit_made_while_recomputes_are_frozen(self):
+        doc = App.newDocument("frozen")
+        App.ActiveDocument = doc
+        w = make_rectangle(10, 5, doc=doc)
+        w2 = make_rectangle(1, 1, doc=doc)
+        doc.RecomputesFrozen = True
+        w2.Placement = App.Placement(App.Vector(1, 0, 0), App.Rotation())
+        p = begin_preview(w)
+        p.move(App.Vector(5, 0, 0))
+        w2.Points = [App.Vector(0, 0, 0), App.Vector(100, 0, 0)]
+        p.cancel()
+        doc.RecomputesFrozen = False
+        doc.recompute()
+        self.assertAlmostEqual(w2.Length.Value, 100)  # rebuilt from the new points, not stale
+        self.assertTrue(w.Placement.Base.isEqual(App.Vector(), 0))
+
+    def test_commit_joins_a_transaction_the_caller_already_has_open(self):
+        s = Scene()
+        before = s.state()
+        s.doc.openTransaction("Other")
+        s.other.Placement = App.Placement(App.Vector(50, 0, 0), App.Rotation())
+        s.doc.recompute()
+        p = begin_preview(s.base)
+        p.move(App.Vector(1, 0, 0))
+        p.commit()
+        s.doc.commitTransaction()
+        self.assertEqual(s.doc.UndoNames, ["Other"])
+        s.doc.undo()
+        self.assertEqual(s.state(), before)

@@ -290,3 +290,41 @@ class TestClosedEdge(unittest.TestCase):
         self.assertFalse(is_closed_edge(2, w))
         w.Closed = True
         self.assertTrue(is_closed_edge(2, w))
+
+
+class TestFoundInReview(unittest.TestCase):
+    def test_a_circular_array_turns_about_its_axis_reference(self):
+        doc = _doc()
+        rect = make_rectangle(10, 5, doc=doc)
+        rect.Placement = App.Placement(App.Vector(100, 0, 0), App.Rotation())
+        doc.recompute()
+        ref = make_rectangle(1, 1, doc=doc)
+        ref.Placement = App.Placement(App.Vector(100, 0, 0), App.Rotation())
+        doc.recompute()
+        plain = make_circular_array(rect, r_distance=50, tan_distance=100, number=2, doc=doc)
+        withref = make_circular_array(rect, r_distance=50, tan_distance=100, number=2, doc=doc)
+        withref.AxisReference = ref
+        doc.recompute()
+        key = lambda a: sorted((round(p.Base.x, 6), round(p.Base.y, 6)) for p in a.PlacementList)
+        self.assertEqual(key(withref), key(plain))
+
+    def test_a_full_turn_backwards_does_not_stack_the_last_element_on_the_first(self):
+        pls = polar_placements(App.Placement(App.Vector(10, 0, 0), App.Rotation()),
+                               App.Vector(), -360, 3, App.Vector(0, 0, 1), None)
+        pts = {(round(p.Base.x, 6), round(p.Base.y, 6)) for p in pls}
+        self.assertEqual(len(pts), 3)
+
+    def test_a_circular_array_with_no_axis_is_the_base_alone(self):
+        self.assertEqual(len(circ_placements(App.Placement(), 50, 25, App.Vector(0, 0, 0),
+                                             App.Vector(), 3, 1)), 1)
+
+
+class TestScaleGroup(unittest.TestCase):
+    def test_scaling_a_group_scales_its_contents_not_its_own_placement(self):
+        from draftfunctions.scale import scale
+        doc = _doc()
+        r = make_rectangle(2, 2, doc=doc)
+        g = doc.addObject("App::DocumentObjectGroup", "Group")
+        g.addObject(r)
+        scale(g, App.Vector(2, 2, 2), App.Vector(1, 1, 1))
+        self.assertTrue(g.Placement.isIdentity())

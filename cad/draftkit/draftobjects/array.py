@@ -251,6 +251,10 @@ class Array(DraftLink):
             pls = polar_placements(obj.Base.Placement, center, obj.Angle.Value,
                                    obj.NumberPolar, axis, av)
         else:
+            if getattr(obj, "AxisReference", None):
+                # circ_placements reads `center` relative to the base's
+                # position; the reference gives an absolute point
+                center = center.sub(obj.Base.Placement.Base)
             pls = circ_placements(obj.Base.Placement,
                                   obj.RadialDistance, obj.TangentialDistance,
                                   axis, center, obj.NumberCircles, obj.Symmetry)
@@ -306,7 +310,9 @@ def polar_placements(base_placement, center, angle, number, axis, axisvector):
     if number == 1:
         return placements
 
-    if angle == 360:
+    if abs(angle) == 360:
+        # a full turn, either way round: the last element must not land on
+        # the first
         fraction = float(angle) / number
     else:
         fraction = float(angle) / (number - 1)
@@ -355,6 +361,10 @@ def circ_placements(base_placement, r_distance, tan_distance, axis, center,
     if axis.x == 0 and axis.z == 0:
         lead = (1, 0, 0)
 
+    if DraftVecUtils.isNull(axis):
+        # no axis, no plane to put rings in: the base is all there is
+        _wrn("Circular array: 'Axis' is a null vector; only the base is placed.")
+        return [base_placement.copy()]
     direction = axis.cross(App.Vector(lead)).normalize()
     placements = [base_placement.copy()]
 

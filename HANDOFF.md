@@ -18,7 +18,7 @@ arrays kept their old answer, a moved base was ignored when the array also moved
 divided by zero, and the circular array read its axis in the wrong frame.
 
 Both supplied suites were green when I started and are green now. Takeoff went from 98
-to 144 tests and CAD from 75 to 113. Every new test was run against the original code:
+to 147 tests and CAD from 75 to 119. Every new test was run against the original code:
 for CAD, 29 of the 38 new tests fail there. For takeoff, all the new scale and
 recalibration tests fail there, and the wall-height file can't load at all on the old
 code because the old code has no `resolveWallHeight`.
@@ -128,6 +128,45 @@ code because the old code has no `resolveWallHeight`.
 
 > **B9. `is_closed_edge` ignored `Closed`.** It said the last index of an open wire was a
 > closing edge, which contradicts its own docstring.
+
+### Found in a second, independent review pass
+
+After finishing, I had both packages audited against the brief by a reviewer that
+hadn't seen my reasoning (see AI and tools). It reproduced these, and I fixed each one
+with a test:
+
+> **R1 (takeoff).** `setWallHeight` / `changeConditionHeight` coerced `""`, `null` and
+> `false` to a height of 0 (and `true` to 1) through `Number()`, quietly zeroing walls.
+> The API layer refused them, but the editing layer underneath didn't.
+
+> **R2 (takeoff).** A wall saved as `"override"` with an unreadable `height_ft` kept
+> its cached area while reporting the condition's height. Its cache is now dropped on
+> load, so it heals at the condition height, with a load note saying so.
+
+> **R3 (takeoff).** `rollUpConditions` billed a negative multiplier as negative
+> quantities when a record had skipped the load repair.
+
+> **R4 (CAD).** With recomputes frozen, `cancel` restored *every* proxy's change list
+> to its pre-session value. That erased an unrelated edit made during the session, and
+> a later recompute showed a stale shape. Cancel now only removes the `Placement`
+> entries the preview itself added, and only on its targets.
+
+> **R5 (CAD).** `commit` called `openTransaction` even when the caller already had a
+> transaction open, discarding the caller's undo step. It now joins the open one.
+
+> **R6 (CAD).** A circular array with an `AxisReference` passed the reference's global
+> position into a function that reads the centre relative to the base, so the rings
+> turned about the wrong point. Polar was unaffected.
+
+> **R7 (CAD, smaller).**
+> * `scale()` moved a group's own placement, which Move and Rotate don't.
+> * A circular array with a null axis raised during recompute.
+> * A polar array with `Angle = -360` put its last element on top of the first.
+
+One review claim I checked and rejected: that a legacy `height_ft: "0"` should be an
+override. Old builds computed `Number(height_ft) || condition`, and `Number("0")` is 0,
+which is falsy. So old builds priced it at the condition height, which is how it's read
+now.
 
 ## Root causes
 
@@ -332,17 +371,20 @@ code because the old code has no `resolveWallHeight`.
 
 * **A Scale preview** isn't implemented. It needs a snapshot of Wire `Points`, not
   placements. Estimate: half a day with tests.
-* **Sessions over overlapping objects.** Two sessions whose selections overlap aren't
-  coordinated, and the last one to end wins. Should the second be refused? That needs a
-  product decision. About an hour once decided.
 * **Takeoff `commit_measurement` with `height_ft`** takes feet, while
   `set_measurement_height` takes display units. I kept the existing argument names. Is
   that inconsistency wanted?
 * **Material quantities ignore waste.** Takeoff material quantities come off the
   un-waste-adjusted total, and linear border SF includes vertical legs. I didn't know
   whether either is intended, so I left both. I'd ask an estimator.
-* **Group placements under Scale.** CAD `scale()` moves a group's own placement, while
-  move and rotate don't. I noticed this but didn't change it.
+* **Two preview sessions over the *same* object.** They aren't coordinated: cancelling
+  them in the order they were opened, rather than the reverse, leaves the first
+  session's offset in place. Should a second session on an object be refused? About an
+  hour once decided.
+* **Metric on the agent tool surface.** In a metric project, `list_measurements`
+  returns `height_ft` in feet and the `describe` readout is in feet. The CSV is in
+  metres, and the API's height *inputs* take display units. Each surface is consistent
+  with itself, but I'd ask whether the agent should get display units.
 
 ## Assumptions
 
@@ -398,6 +440,12 @@ drafting this handoff. Everything above was then checked by running it.
   * **Patching the recalibration fast path** (squaring for areas, special-casing legs).
     I rejected that in favour of deleting it. It was another cache that would drift
     again.
+* **Independent review.** After I'd finished, I ran two fresh review agents, one per
+  assessment. They were given only the brief and the code, not my conclusions, so their
+  read wasn't anchored on mine. They found the seven issues listed under "Found in a
+  second, independent review pass", each with a reproduction script. I re-ran each
+  script before and after fixing. One claim was wrong (the legacy `"0"` case), and I
+  rejected it after checking the old pricing expression.
 * **Verified independently:** the hand calculations listed under Verification, and the
   before/after probe runs.
 

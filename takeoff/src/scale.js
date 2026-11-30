@@ -147,8 +147,10 @@ export function scaleFromRatio(r) {
   const n = Number(r);
   if (!Number.isFinite(n) || n <= 0) return null;
   // one paper inch is n real inches, i.e. n/12 real feet, over the number of
-  // pixels a paper inch occupies
-  const feet_per_px = n / 12 / PT_PER_IN;
+  // IMAGE PIXELS a paper inch occupies at the render baseline -- the same
+  // frame `ratio()` uses for the picker, so "1:50" means one thing whichever
+  // door it came in through.
+  const feet_per_px = ratio(n);
   return { feet_per_px, label: `1:${n}`, source: "imported" };
 }
 

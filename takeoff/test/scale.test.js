@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   STANDARD_SCALES, scaleFromLabel, scaleFromCalibration, describeScale,
-  sameScale, canonScaleText,
+  sameScale, canonScaleText, scaleFromRatio,
 } from "../src/scale.js";
 import { RENDER_SCALE } from "../src/constants.js";
 
@@ -61,4 +61,26 @@ test("every standard scale is a positive number", () => {
   for (const s of STANDARD_SCALES) {
     assert.ok(s.feet_per_px > 0, `${s.label} is not positive`);
   }
+});
+
+test("the three doors agree: imported 1:R metadata is the picker's 1:R", () => {
+  for (const r of [20, 25, 50, 75, 100, 125, 200, 250, 500]) {
+    const picked = scaleFromLabel(`1:${r}`);
+    const imported = scaleFromRatio(r);
+    assert.ok(sameScale(imported.feet_per_px, picked.feet_per_px), `1:${r} disagrees`);
+    assert.equal(describeScale(imported.feet_per_px), `1:${r}`);
+  }
+});
+
+test("a ratio scale agrees with a calibration of the same drawing", () => {
+  // At 1:50 a 10 m wall is 0.2 m of paper = 7.874 in = 7.874 * 144 image px.
+  const paperIn = (10 / 50) / 0.0254;
+  const cal = scaleFromCalibration({ feet: 10 / 0.3048, pixels: paperIn * 72 * RENDER_SCALE });
+  assert.ok(sameScale(scaleFromRatio(50).feet_per_px, cal.feet_per_px));
+});
+
+test("scaleFromRatio declines a ratio that is not a positive number", () => {
+  assert.equal(scaleFromRatio(0), null);
+  assert.equal(scaleFromRatio(-50), null);
+  assert.equal(scaleFromRatio("abc"), null);
 });

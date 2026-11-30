@@ -94,3 +94,13 @@ test("describeShape quotes the stored numbers", () => {
   assert.match(describeShape(s, floorCond), /LVT-1/);
   assert.match(describeShape(s, floorCond), /200\.00 SF/);
 });
+
+test("a sheet with no scale yet has measured nothing: no quantities, not zeros", () => {
+  const s = { measure_role: "floor_area", verts_norm: [[0, 0], [0.2, 0], [0.2, 0.1], [0, 0.1]] };
+  for (const fpp of [null, undefined, 0, NaN]) {
+    const c = priceShape(s, dims, fpp, floorCond);
+    assert.deepEqual(c, {}, String(fpp));
+    assert.equal(needsMetrics({ ...s, computed: c }), true, "so it is priced once a scale exists");
+  }
+  assert.deepEqual(priceShape({ measure_role: "count", verts_norm: [[0, 0]] }, dims, null, floorCond), { count: 1 });
+});

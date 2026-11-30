@@ -119,3 +119,20 @@ test("duplicating a measurement adds one to the sheet", () => {
   assert.equal(ids.length, 1);
   assert.equal(session.shapes.length, before + 1);
 });
+
+test("work drawn before a sheet had a scale is priced when a loaded file supplies one", () => {
+  const session = new Session({
+    sheets: [{ sheet_id: "A201", dims: { w: 1000, h: 1000 }, feet_per_px: null }],
+    conditions: [{ id: "c1", finish_tag: "P-1", height_ft: 9 }],
+    shapes: [],
+  });
+  const { id } = session.commit_measurement({
+    sheet_id: "A201", condition_id: "c1", measure_role: "surface_area",
+    verts_norm: [[0, 0], [0.3, 0]],
+  });
+  const saved = session.save();
+  saved.sheets[0].feet_per_px = 0.1; // scaled by another tool before reopening
+  const { session: again, healed } = Session.load(saved);
+  assert.equal(healed, 1);
+  assert.deepEqual(again.shape(id).computed, { area_sf: 270, perimeter_lf: 30 });
+});

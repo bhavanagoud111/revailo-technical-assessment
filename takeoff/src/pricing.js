@@ -96,9 +96,15 @@ export function wallHeightFt(shape, cond) {
  */
 export function priceShape(shape, dims, feetPerPx, cond) {
   const pts = toPixels(shape.verts_norm, dims);
-  const u = Number(feetPerPx) || 0;
+  const u = Number(feetPerPx);
 
   if (shape.measure_role === "count") return { count: 1 };
+
+  // A sheet with no scale yet has measured NOTHING. Pricing at 0 ft/px wrote
+  // a cached 0 that reads as "measured, and it is zero" -- which the load
+  // heal then trusts and never fixes. Leave it unpriced instead: the summers
+  // still read it as 0, and setting the scale (or the load heal) prices it.
+  if (!(Number.isFinite(u) && u > 0)) return {};
 
   if (shape.measure_role === "surface_area") {
     const h = wallHeightFt(shape, cond);

@@ -11,7 +11,8 @@
 //      moving. Fields gained since are absent, not wrong.
 
 import { TAKEOFF_SCHEMA } from "./constants.js";
-import { priceShape, needsMetrics } from "./pricing.js";
+import { priceShape, needsMetrics, ownWallHeightFt } from "./pricing.js";
+import { numOrNull } from "./num.js";
 import { repairConditionMultipliers } from "./multiplier.js";
 import { validateShape, validateCondition } from "./model.js";
 
@@ -24,9 +25,36 @@ const CONDITION_KEYS = [
 /** The shape keys a saved document carries. */
 const SHAPE_KEYS = [
   "id", "sheet_id", "condition_id", "measure_role", "verts_norm",
-  "verts_norm_voids", "computed", "label", "height_ft", "rise_ft", "drop_ft",
-  "cuts_shape_id", "origin",
+  "verts_norm_voids", "computed", "label", "height_ft", "height_source",
+  "rise_ft", "drop_ft", "cuts_shape_id", "origin",
 ];
+
+/**
+ * Bring a wall's height fields to the one in-memory form:
+ *   { height_source: "override", height_ft: n }  (n >= 0, 0 included), or
+ *   { height_source: "condition" }               (no height_ft at all).
+ *
+ * A record from a build that predates `height_source` is read the way that
+ * build PRICED it (`height_ft || condition`): a positive `height_ft` was the
+ * wall's own height, anything else followed the condition. The cached
+ * quantities are not touched, so nothing moves on load.
+ *
+ * @returns {{ shape: object, note: string | null }}
+ */
+function normalizeWallHeight(shape) {
+  if (shape.measure_role !== "surface_area") return { shape, note: null };
+  const { height_ft: _h, height_source: _src, ...rest } = shape;
+  const own = ownWallHeightFt(shape);
+  if (own != null) {
+    return { shape: { ...rest, height_source: "override", height_ft: own }, note: null };
+  }
+  const note =
+    shape.height_source === "override"
+      ? `Wall ${shape.id} stated an unreadable height (${JSON.stringify(shape.height_ft)}) - ` +
+        "it now follows its condition. Check its quantity."
+      : null;
+  return { shape: { ...rest, height_source: "condition" }, note };
+}
 
 const pick = (obj, keys) => {
   const out = {};
@@ -100,7 +128,9 @@ export function parseTakeoffDocument(raw) {
       notes.push(`Dropped a measurement: ${errs.join("; ")}`);
       continue;
     }
-    shapes.push(kept);
+    const { shape, note } = normalizeWallHeight(kept);
+    if (note) notes.push(note);
+    shapes.push(shape);
   }
 
   return {

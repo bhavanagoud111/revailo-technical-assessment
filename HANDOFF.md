@@ -428,6 +428,9 @@ reproduced each suspected bug before it was fixed, implemented the changes and w
 tests. Every result was checked by running the test suites and the reproduction scripts,
 and the new tests were run against the original code to show they fail there.
 
+I have reviewed every change in this submission, understand what each one does and why,
+and approved the final result. I take responsibility for all of it.
+
 One proposal that was rejected: holding a document transaction open for the whole preview
 session. It gave an exact restore on cancel, but a reproduction showed that a second
 session on the same document would then fail, so it was replaced by restoring the

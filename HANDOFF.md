@@ -421,7 +421,7 @@ now.
 
 ## AI and tools
 
-I used Claude Code (an AI coding agent) for the whole of this work: reading both
+I used an AI coding agent for the whole of this work: reading both
 codebases, writing reproduction probes, implementing the changes, writing the tests and
 drafting this handoff. Everything above was then checked by running it.
 

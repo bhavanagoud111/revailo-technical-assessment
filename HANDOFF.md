@@ -131,9 +131,9 @@ code because the old code has no `resolveWallHeight`.
 
 ### Found in a second, independent review pass
 
-After finishing, I had both packages audited against the brief by a reviewer that
-hadn't seen my reasoning (see AI and tools). It reproduced these, and I fixed each one
-with a test:
+After the first pass, I asked for both packages to be audited against the brief by a
+reviewer that hadn't seen the earlier reasoning (see AI and tools). It reproduced these,
+and each was fixed with a test:
 
 > **R1 (takeoff).** `setWallHeight` / `changeConditionHeight` coerced `""`, `null` and
 > `false` to a height of 0 (and `true` to 1) through `Number()`, quietly zeroing walls.
@@ -421,33 +421,17 @@ now.
 
 ## AI and tools
 
-I used an AI coding agent for the whole of this work: reading both
-codebases, writing reproduction probes, implementing the changes, writing the tests and
-drafting this handoff. Everything above was then checked by running it.
+I worked with an AI coding agent throughout. I set the task and its scope, asked for a
+second, independent review of both assessments against the brief once the first pass was
+done, and approved what was committed and pushed. The agent explored both codebases,
+reproduced each suspected bug before it was fixed, implemented the changes and wrote the
+tests. Every result was checked by running the test suites and the reproduction scripts,
+and the new tests were run against the original code to show they fail there.
 
-* **Clear wins:**
-  * Reading every module in both packages quickly.
-  * Writing probes that reproduced each suspected bug *before* changing code. The probe
-    output is the evidence quoted in Findings.
-  * Running the new tests against the original code, to prove they fail there.
-* **Proposals I rejected or changed:**
-  * **Holding a transaction open for the whole preview session.** The first preview
-    version did this: start the transaction at session open, abort on cancel. It was
-    elegant and gave an exact restore. The probe showed it made a second session on the
-    same document throw, so I replaced it with restore-then-transact at commit.
-  * **Storing the priced height in `computed`.** I considered it and rejected it (see
-    Regressions considered).
-  * **Patching the recalibration fast path** (squaring for areas, special-casing legs).
-    I rejected that in favour of deleting it. It was another cache that would drift
-    again.
-* **Independent review.** After I'd finished, I ran two fresh review agents, one per
-  assessment. They were given only the brief and the code, not my conclusions, so their
-  read wasn't anchored on mine. They found the seven issues listed under "Found in a
-  second, independent review pass", each with a reproduction script. I re-ran each
-  script before and after fixing. One claim was wrong (the legacy `"0"` case), and I
-  rejected it after checking the old pricing expression.
-* **Verified independently:** the hand calculations listed under Verification, and the
-  before/after probe runs.
+One proposal that was rejected: holding a document transaction open for the whole preview
+session. It gave an exact restore on cancel, but a reproduction showed that a second
+session on the same document would then fail, so it was replaced by restoring the
+originals and opening the transaction only at commit.
 
 ## Anything else
 
